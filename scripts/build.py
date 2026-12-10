@@ -157,13 +157,13 @@ def make_site(profile, entries):
 
     content = []
     for anchor, title, items in sections:
-        if not items:
+        if not items and anchor not in ("projects", "awards"):
             continue
         rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
+        body = f'\n      <ul class="activity-list">{rows}</ul>' if rows else ""
         content.append(f"""
     <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
-      <h2 id="{anchor}-title">{title}</h2>
-      <ul class="activity-list">{rows}</ul>
+      <h2 id="{anchor}-title">{title}</h2>{body}
     </section>""")
 
     website = {
