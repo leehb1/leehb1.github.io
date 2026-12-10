@@ -141,8 +141,8 @@ def activity_row(item, *, show_category=False):
     tags_html = f'<p class="activity-tags">{tags}</p>' if tags else ""
     return f"""
       <li class="activity" id="{identifier}">
-        <div class="activity-meta">{date_html}{category_html}</div>
         <div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>
+        <div class="activity-meta">{date_html}{category_html}</div>
       </li>"""
 
 
@@ -157,15 +157,13 @@ def make_site(profile, entries):
 
     content = []
     for anchor, title, items in sections:
-        if items:
-            rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
-            body = f'<ul class="activity-list">{rows}</ul>'
-        else:
-            body = '<p class="section-empty">기록 없음</p>'
+        if not items:
+            continue
+        rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
         content.append(f"""
     <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
       <h2 id="{anchor}-title">{title}</h2>
-      {body}
+      <ul class="activity-list">{rows}</ul>
     </section>""")
 
     website = {
@@ -175,7 +173,6 @@ def make_site(profile, entries):
         "GITHUB": f"https://github.com/{profile['github']}",
         "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
         "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
-        "IDENTITY": f"@{profile['github']}",
         "SECTIONS": "".join(content),
     }
     template = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
