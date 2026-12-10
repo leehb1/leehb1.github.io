@@ -169,7 +169,8 @@ def make_site(profile, entries):
     website = {
         "CSS": (ROOT / "site" / "style.css").read_text(encoding="utf-8"),
         "NAME": escape(profile["name"]),
-        "DESCRIPTION": escape(profile["about"]),
+        "DESCRIPTION": escape(profile["about"] or profile["headline"]),
+        "BIO": f'<p class="bio">{escape(profile["about"])}</p>' if profile["about"] else "",
         "GITHUB": f"https://github.com/{profile['github']}",
         "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
         "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
@@ -186,10 +187,16 @@ def make_linkedin_copy(profile, entries):
         target = item["url"] or f"{site}#{item['id']}"
         posts.append(f"{item['title']}\n\n{item['summary']}\n\n{target}")
 
+    intro = [f"포트폴리오: {site}", f"GitHub: https://github.com/{profile['github']}"]
+    if profile.get("blog"):
+        intro.append(f"Tistory: {profile['blog']}")
+    if profile["about"]:
+        intro.insert(0, profile["about"] + "\n")
+
     sections = [
         "LinkedIn 프로필 · 붙여 넣을 문구",
         f"헤드라인\n{profile['headline']}",
-        f"소개\n{profile['about']}\n\n포트폴리오: {site}\nGitHub: https://github.com/{profile['github']}",
+        "소개\n" + "\n".join(intro),
         f"프로젝트 항목\n이름: 개인 포트폴리오\n"
         f"설명: 학습 기록과 공개 프로젝트를 확인할 수 있습니다.\n링크: {site}",
     ]
