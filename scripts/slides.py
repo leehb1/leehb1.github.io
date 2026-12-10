@@ -152,17 +152,19 @@ def make_presentation(profile, activities, destination):
     ], [github])
 
     slide = slide_page(deck, 2, "개인 포트폴리오", right_image=True)
-    textbox(slide, "핵심", MARGIN, 396, 580, "공개 활동 모음", CORE, ACCENT, bold=True)
-    for index, item in enumerate(activities[:2]):
+    textbox(slide, "라벨 분류", MARGIN, 360, 600, "공개 활동 모음", 44, ACCENT, bold=True)
+    presentation_items = sorted(activities, key=lambda item: not item.get("pptPinned", False))
+    for index, item in enumerate(presentation_items[:3]):
         target = item["url"] or f"{site}#{item['id']}"
-        textbox(slide, "받침", MARGIN, 515 + 112 * index, 570,
-                shorten(item["title"], 19), BODY, GRAY, link=target)
-    left, bottom = insert_picture(slide, "portfolio-initial.png", "포트폴리오 초기 웹사이트 미리보기", 720, 257, 1080, 650)
-    textbox(slide, "캡션", left, bottom + 15, 900, "초기 웹사이트 미리보기", SMALL, GRAY)
+        label = shorten(item.get("pptLabel", item["title"]), 30)
+        textbox(slide, "받침", MARGIN, 460 + 112 * index, 830, label, BODY, GRAY,
+                bold=index == 0, link=target)
+    left, bottom = insert_picture(slide, "portfolio-initial.png", "포트폴리오 초기 웹사이트 미리보기", 965, 257, 835, 650)
+    textbox(slide, "캡션", left, bottom + 15, 800, "초기 웹사이트 미리보기", SMALL, GRAY)
     write_notes(slide, [
         "초기 웹사이트 미리보기입니다. 공개 프로젝트와 학습 활동을 한 페이지에 모아 둘 수 있도록 구성했습니다.",
-        "왼쪽은 발표자료를 생성한 시점의 최신 활동입니다. 자세한 활동 내용과 주소는 아래에 있습니다.",
-        *activity_notes(activities, site),
+        "왼쪽에 소개할 활동을 모았습니다. 자세한 활동 내용과 주소는 아래에 있습니다.",
+        *activity_notes(presentation_items, site),
     ], sources=["이 과제에서 생성한 포트폴리오의 로컬 미리보기"],
        pictures=["이 과제에서 만든 포트폴리오의 로컬 미리보기 화면"])
 
