@@ -16,10 +16,10 @@ from slides import make_presentation
 
 ROOT = Path(__file__).resolve().parents[1]
 SITE_SECTIONS = (
-    ("projects", "프로젝트"),
-    ("awards", "수상"),
     ("education", "학력"),
     ("certifications", "자격증"),
+    ("projects", "프로젝트"),
+    ("awards", "수상"),
 )
 OTHER_CATEGORIES = ("학습", "교육", "대회", "기타")
 CATEGORIES = tuple(title for _, title in SITE_SECTIONS) + OTHER_CATEGORIES
@@ -164,8 +164,9 @@ def make_site(profile, entries):
             body = f'<ul class="activity-list">{rows}</ul>'
         else:
             body = '<p class="section-empty">기록 없음</p>'
+        style = " section-empty-card" if not items else ""
         content.append(f"""
-    <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
+    <section class="portfolio-section{style}" id="{anchor}" aria-labelledby="{anchor}-title">
       <h2 id="{anchor}-title">{title}</h2>
       {body}
     </section>""")
