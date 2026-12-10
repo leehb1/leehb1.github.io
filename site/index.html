@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="@@DESCRIPTION@@">
+  <title>@@NAME@@</title>
+  <style>@@CSS@@</style>
+</head>
+<body>
+  <a class="skip" href="#main">본문 바로가기</a>
+  <main id="main" class="page">
+    <header id="about" class="intro">
+      <div class="identity">
+        <h1>@@NAME@@</h1>
+        <p class="handle">@@IDENTITY@@</p>
+      </div>
+      <p class="bio">@@DESCRIPTION@@</p>
+      <nav class="profile-links" aria-label="프로필 링크">
+        <a href="@@GITHUB@@">GitHub</a>
+        @@LINKEDIN@@
+        @@BLOG@@
+      </nav>
+    </header>
+
+    <section id="activities" aria-labelledby="activities-title"@@ACTIVITY_VISIBILITY@@>
+      <div class="section-head">
+        <h2 id="activities-title">활동 기록</h2>
+        <div id="filters" class="filters" role="group" aria-label="활동 분류" hidden>@@FILTERS@@</div>
+      </div>
+      <p class="sr-only" role="status">활동 <span id="activity-count">@@COUNT@@</span>개</p>
+      <ul class="activity-list">@@ACTIVITIES@@</ul>
+    </section>
+  </main>
+  <script>@@JS@@</script>
+</body>
+</html>

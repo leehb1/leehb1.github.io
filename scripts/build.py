@@ -1,0 +1,217 @@
+"""Assemble the public site, presentation, and LinkedIn copy from one activity list."""
+
+import argparse
+from datetime import date, datetime
+from html import escape
+import json
+import os
+from pathlib import Path
+import re
+from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
+from zoneinfo import ZoneInfo
+
+from slides import make_presentation
+
+
+ROOT = Path(__file__).resolve().parents[1]
+CATEGORIES = ("프로젝트", "학습", "교육", "대회", "자격증", "기타")
+TOPIC = "portfolio"
+KOREA = ZoneInfo("Asia/Seoul")
+
+
+def read_json(name):
+    return json.loads((ROOT / "data" / name).read_text(encoding="utf-8"))
+
+
+def web_url(value):
+    value = value.strip()
+    if not value:
+        return ""
+    parts = urlsplit(value)
+    if parts.scheme != "https" or not parts.hostname or parts.username or parts.password:
+        raise ValueError(f"공개 링크는 인증 정보가 없는 HTTPS 주소여야 합니다. {value!r}")
+    return value
+
+
+def clean_activity(item):
+    item = dict(item)
+    if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", item["id"]):
+        raise ValueError(f"활동 id는 소문자, 숫자, 하이픈을 사용하세요. {item['id']!r}")
+    if item["category"] not in CATEGORIES:
+        raise ValueError(f"지원하지 않는 활동 분류입니다. {item['category']!r}")
+    if not item["title"].strip() or not item["summary"].strip():
+        raise ValueError(f"활동 제목과 요약을 입력하세요. {item['id']}")
+    item["date"] = date.fromisoformat(item["date"]).isoformat() if item.get("date") else ""
+    item["url"] = web_url(item.get("url", ""))
+    item["tags"] = item.get("tags", [])
+    return item
+
+
+def github_repositories(owner):
+    headers = {
+        "Accept": "application/vnd.github+json",
+        "User-Agent": "github-pages-portfolio",
+    }
+    if token := os.environ.get("GITHUB_TOKEN"):
+        headers["Authorization"] = f"Bearer {token}"
+
+    page = 1
+    while True:
+        url = f"https://api.github.com/users/{owner}/repos?type=owner&per_page=100&page={page}"
+        with urlopen(Request(url, headers=headers), timeout=25) as response:
+            results = json.load(response)
+        if not isinstance(results, list):
+            raise ValueError("GitHub API가 저장소 목록을 반환하지 않았습니다.")
+        yield from results
+        if len(results) < 100:
+            break
+        page += 1
+
+
+def github_activity(owner, repo, overrides):
+    name = repo["name"]
+    pushed = repo.get("pushed_at")
+    tags = [repo["language"]] if repo.get("language") else []
+    tags.extend(topic for topic in repo.get("topics", []) if topic != TOPIC)
+    identifier = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "repo"
+    if repo.get("id"):
+        identifier = f"{identifier}-{repo['id']}"
+    return {
+        "id": f"github-{identifier}",
+        "title": overrides.get("title", name),
+        "category": overrides.get("category", "프로젝트"),
+        "date": datetime.fromisoformat(pushed.replace("Z", "+00:00")).astimezone(KOREA).date().isoformat() if pushed else "",
+        "summary": overrides.get("summary", repo.get("description") or f"{name} 공개 GitHub 저장소입니다."),
+        "url": f"https://github.com/{owner}/{name}",
+        "tags": overrides.get("tags", tags[:4]),
+    }
+
+
+def github_activities(profile, offline):
+    owner = profile["github"]
+    selected = profile.get("githubProjects", {})
+    excluded = {f"{owner}.github.io".casefold(), profile["githubPagesRepository"].casefold()}
+    if offline:
+        for name, overrides in selected.items():
+            yield github_activity(owner, {"name": name}, overrides)
+        return
+
+    for repo in github_repositories(owner):
+        name = repo["name"]
+        if repo.get("private") or repo.get("fork") or repo.get("archived"):
+            continue
+        if repo["owner"]["login"].casefold() != owner.casefold() or name.casefold() in excluded:
+            continue
+        if name in selected or TOPIC in repo.get("topics", []):
+            yield github_activity(owner, repo, selected.get(name, {}))
+
+
+def activity_list(profile, offline):
+    manual = read_json("activities.json")
+    entries = [clean_activity(item) for item in [*manual, *github_activities(profile, offline)]]
+    ids = [item["id"] for item in entries]
+    if len(set(ids)) != len(ids):
+        raise ValueError("중복된 활동 id가 있습니다.")
+    manual_urls = {web_url(item.get("url", "")).rstrip("/").casefold() for item in manual}
+    entries = [
+        item for index, item in enumerate(entries)
+        if index < len(manual) or item["url"].rstrip("/").casefold() not in manual_urls
+    ]
+    return sorted(entries, key=lambda item: item["date"], reverse=True)
+
+
+def activity_row(item):
+    title = escape(item["title"])
+    identifier = escape(item["id"])
+    category = escape(item["category"])
+    day = item["date"]
+    date_html = f'<time datetime="{day}">{day.replace("-", ".")}</time>' if day else ""
+    if item["url"]:
+        title = f'<a href="{escape(item["url"])}">{title}</a>'
+    text = f"{item['title']} {item['summary']}".casefold()
+    tags = ", ".join(escape(tag) for tag in item["tags"] if tag.casefold() not in text)
+    tags_html = f'<p class="activity-tags">{tags}</p>' if tags else ""
+    return f"""
+      <li class="activity" id="{identifier}" data-category="{category}">
+        <div class="activity-meta">{date_html}<span>{category}</span></div>
+        <div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>
+      </li>"""
+
+
+def make_site(profile, entries):
+    category_filter = [
+        f'<button type="button" data-category="" aria-pressed="true">전체</button>'
+    ]
+    category_filter.extend(
+        f'<button type="button" data-category="{category}" aria-pressed="false">{category}</button>'
+        for category in CATEGORIES if any(item["category"] == category for item in entries)
+    )
+    website = {
+        "CSS": (ROOT / "site" / "style.css").read_text(encoding="utf-8"),
+        "JS": (ROOT / "site" / "filter.js").read_text(encoding="utf-8"),
+        "NAME": escape(profile["name"]),
+        "DESCRIPTION": escape(profile["about"]),
+        "GITHUB": f"https://github.com/{profile['github']}",
+        "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
+        "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
+        "IDENTITY": f"@{profile['github']}",
+        "ACTIVITY_VISIBILITY": "" if entries else " hidden",
+        "COUNT": str(len(entries)),
+        "FILTERS": "".join(category_filter),
+        "ACTIVITIES": "".join(map(activity_row, entries)),
+    }
+    template = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
+    return re.sub(r"@@([A-Z_]+)@@", lambda match: website[match[1]], template)
+
+
+def make_linkedin_copy(profile, entries):
+    site = profile["site"]
+    posts = []
+    for item in entries[:8]:
+        target = item["url"] or f"{site}#{item['id']}"
+        posts.append(f"{item['title']}\n\n{item['summary']}\n\n{target}")
+
+    sections = [
+        "LinkedIn 프로필 · 붙여 넣을 문구",
+        f"헤드라인\n{profile['headline']}",
+        f"소개\n{profile['about']}\n\n포트폴리오: {site}\nGitHub: https://github.com/{profile['github']}",
+        f"프로젝트 항목\n이름: 개인 포트폴리오\n"
+        f"설명: 학습 기록과 공개 프로젝트를 확인할 수 있습니다.\n링크: {site}",
+    ]
+    if posts:
+        sections.append("활동 게시글 초안\n\n" + "\n\n────────────\n\n".join(posts))
+    return "\n\n━━━━━━━━━━━━\n\n".join(sections) + "\n"
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--offline", action="store_true", help="검증된 초기 목록으로 로컬 미리보기 생성")
+    parser.add_argument("--site-url", help="배포 사이트 주소. 기본값은 설정한 저장소의 GitHub Pages 주소입니다.")
+    args = parser.parse_args()
+
+    profile = read_json("profile.json")
+    owner = profile["github"]
+    if not re.fullmatch(r"[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,37}[a-zA-Z0-9])?", owner):
+        raise ValueError("유효한 GitHub 아이디를 data/profile.json에 입력하세요.")
+    profile["linkedin"] = web_url(profile.get("linkedin", ""))
+    profile["blog"] = web_url(profile.get("blog", ""))
+    personal_repository = f"{owner.lower()}.github.io"
+    repository = profile.setdefault("githubPagesRepository", personal_repository)
+    if not re.fullmatch(r"[a-zA-Z0-9_.-]+", repository) or repository in (".", ".."):
+        raise ValueError("유효한 Pages 저장소 이름을 data/profile.json에 입력하세요.")
+    suffix = "" if repository.casefold() == personal_repository else f"/{repository}"
+    profile["site"] = web_url(args.site_url or f"https://{personal_repository}{suffix}/").rstrip("/") + "/"
+    entries = activity_list(profile, args.offline)
+
+    dist, build = ROOT / "dist", ROOT / "build"
+    dist.mkdir(exist_ok=True)
+    build.mkdir(exist_ok=True)
+    make_presentation(profile, entries, dist / "portfolio.pptx")
+    (dist / "index.html").write_text(make_site(profile, entries), encoding="utf-8")
+    (build / "linkedin-copy.txt").write_text(make_linkedin_copy(profile, entries), encoding="utf-8")
+    print(f"{len(entries)}개 활동으로 사이트, PPT, LinkedIn 문구를 생성했습니다.")
+
+
+if __name__ == "__main__":
+    main()
