@@ -12,5 +12,12 @@
     "title": "명지대학교",
     "category": "학력",
     "summary": "컴퓨터공학과"
+  },
+  {
+    "id": "mjsec",
+    "title": "MJSEC",
+    "category": "기타",
+    "summary": "명지대학교 해킹동아리",
+    "url": "https://mjsec.kr/"
   }
 ]
