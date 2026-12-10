@@ -15,7 +15,14 @@ from slides import make_presentation
 
 
 ROOT = Path(__file__).resolve().parents[1]
-CATEGORIES = ("프로젝트", "학습", "교육", "대회", "자격증", "기타")
+SITE_SECTIONS = (
+    ("projects", "프로젝트"),
+    ("awards", "수상"),
+    ("education", "학력"),
+    ("certifications", "자격증"),
+)
+OTHER_CATEGORIES = ("학습", "교육", "대회", "기타")
+CATEGORIES = tuple(title for _, title in SITE_SECTIONS) + OTHER_CATEGORIES
 TOPIC = "portfolio"
 KOREA = ZoneInfo("Asia/Seoul")
 
@@ -121,45 +128,58 @@ def activity_list(profile, offline):
     return sorted(entries, key=lambda item: item["date"], reverse=True)
 
 
-def activity_row(item):
+def activity_row(item, *, show_category=False):
     title = escape(item["title"])
     identifier = escape(item["id"])
-    category = escape(item["category"])
     day = item["date"]
     date_html = f'<time datetime="{day}">{day.replace("-", ".")}</time>' if day else ""
+    category_html = f'<span>{escape(item["category"])}</span>' if show_category else ""
     if item["url"]:
         title = f'<a href="{escape(item["url"])}">{title}</a>'
     text = f"{item['title']} {item['summary']}".casefold()
     tags = ", ".join(escape(tag) for tag in item["tags"] if tag.casefold() not in text)
     tags_html = f'<p class="activity-tags">{tags}</p>' if tags else ""
     return f"""
-      <li class="activity" id="{identifier}" data-category="{category}">
-        <div class="activity-meta">{date_html}<span>{category}</span></div>
+      <li class="activity" id="{identifier}">
+        <div class="activity-meta">{date_html}{category_html}</div>
         <div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>
       </li>"""
 
 
 def make_site(profile, entries):
-    category_filter = [
-        f'<button type="button" data-category="" aria-pressed="true">전체</button>'
+    sections = [
+        (anchor, title, [item for item in entries if item["category"] == title])
+        for anchor, title in SITE_SECTIONS
     ]
-    category_filter.extend(
-        f'<button type="button" data-category="{category}" aria-pressed="false">{category}</button>'
-        for category in CATEGORIES if any(item["category"] == category for item in entries)
-    )
+    other_entries = [item for item in entries if item["category"] in OTHER_CATEGORIES]
+    if other_entries:
+        sections.append(("other-activities", "활동", other_entries))
+
+    navigation = []
+    content = []
+    for anchor, title, items in sections:
+        navigation.append(f'<a href="#{anchor}">{title}</a>')
+        if items:
+            rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
+            body = f'<ul class="activity-list">{rows}</ul>'
+        else:
+            body = '<p class="section-empty">기록 없음</p>'
+        content.append(f"""
+    <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
+      <h2 id="{anchor}-title">{title}</h2>
+      {body}
+    </section>""")
+
     website = {
         "CSS": (ROOT / "site" / "style.css").read_text(encoding="utf-8"),
-        "JS": (ROOT / "site" / "filter.js").read_text(encoding="utf-8"),
         "NAME": escape(profile["name"]),
         "DESCRIPTION": escape(profile["about"]),
         "GITHUB": f"https://github.com/{profile['github']}",
         "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
         "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
         "IDENTITY": f"@{profile['github']}",
-        "ACTIVITY_VISIBILITY": "" if entries else " hidden",
-        "COUNT": str(len(entries)),
-        "FILTERS": "".join(category_filter),
-        "ACTIVITIES": "".join(map(activity_row, entries)),
+        "SECTION_LINKS": "".join(navigation),
+        "SECTIONS": "".join(content),
     }
     template = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
     return re.sub(r"@@([A-Z_]+)@@", lambda match: website[match[1]], template)

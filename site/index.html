@@ -23,15 +23,10 @@
       </nav>
     </header>
 
-    <section id="activities" aria-labelledby="activities-title"@@ACTIVITY_VISIBILITY@@>
-      <div class="section-head">
-        <h2 id="activities-title">활동 기록</h2>
-        <div id="filters" class="filters" role="group" aria-label="활동 분류" hidden>@@FILTERS@@</div>
-      </div>
-      <p class="sr-only" role="status">활동 <span id="activity-count">@@COUNT@@</span>개</p>
-      <ul class="activity-list">@@ACTIVITIES@@</ul>
-    </section>
+    <div id="activities">
+      <nav class="section-links" aria-label="포트폴리오 항목">@@SECTION_LINKS@@</nav>
+      @@SECTIONS@@
+    </div>
   </main>
-  <script>@@JS@@</script>
 </body>
 </html>
