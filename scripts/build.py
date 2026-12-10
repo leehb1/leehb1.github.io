@@ -155,18 +155,15 @@ def make_site(profile, entries):
     if other_entries:
         sections.append(("other-activities", "활동", other_entries))
 
-    navigation = []
     content = []
     for anchor, title, items in sections:
-        navigation.append(f'<a href="#{anchor}">{title}</a>')
         if items:
             rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
             body = f'<ul class="activity-list">{rows}</ul>'
         else:
             body = '<p class="section-empty">기록 없음</p>'
-        style = " section-empty-card" if not items else ""
         content.append(f"""
-    <section class="portfolio-section{style}" id="{anchor}" aria-labelledby="{anchor}-title">
+    <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
       <h2 id="{anchor}-title">{title}</h2>
       {body}
     </section>""")
@@ -179,7 +176,6 @@ def make_site(profile, entries):
         "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
         "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
         "IDENTITY": f"@{profile['github']}",
-        "SECTION_LINKS": "".join(navigation),
         "SECTIONS": "".join(content),
     }
     template = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
