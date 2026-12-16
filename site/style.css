@@ -86,6 +86,19 @@ h1 {
 }
 .activity + .activity { margin-top: 1rem; }
 .activity > div { min-width: 0; }
+.activity-main:has(.activity-logo) {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .55rem 1rem;
+}
+.activity-logo {
+  display: block;
+  width: 9rem;
+  max-width: 100%;
+  height: auto;
+  border-radius: .35rem;
+}
 .activity h3 {
   font-size: 1.125rem;
   font-weight: 650;
