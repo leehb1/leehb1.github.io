@@ -1,13 +1,13 @@
 """Assemble the public site and LinkedIn copy from one activity list."""
 
 import argparse
+from base64 import b64encode
 from datetime import date, datetime
 from html import escape
 import json
 import os
 from pathlib import Path
 import re
-from shutil import copyfile
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -25,7 +25,12 @@ OTHER_CATEGORIES = ("학습", "교육", "대회", "기타")
 CATEGORIES = tuple(title for _, title in SITE_SECTIONS) + OTHER_CATEGORIES
 TOPIC = "portfolio"
 KOREA = ZoneInfo("Asia/Seoul")
-LISATHON_LOGO = Path("assets/lisathon-adapt-2026.webp")
+SITE_INTRO = "명지대 컴퓨터공학과 · CTF와 보안 공부"
+SITE_RECORD_LINKS = {
+    "lisathon-adapt-2026": (("대회 공식 안내", "https://schlisa.org/"),),
+}
+SITE_FONTS = (("Manrope", "Manrope.woff2", "Manrope-OFL.txt", "200 800"),
+              ("SUIT", "SUIT-Variable.woff2", "SUIT-OFL.txt", "100 900"))
 
 
 def read_json(name):
@@ -42,6 +47,47 @@ def web_url(value):
     return value
 
 
+def published_link(label, value):
+    """A human-readable label and an explicitly supplied public HTTPS location."""
+    if not isinstance(label, str) or not label.strip() or not isinstance(value, str):
+        raise ValueError("자료 링크에는 이름과 공개 HTTPS 주소를 입력하세요.")
+    href = web_url(value)
+    if not href or any(ch.isspace() or ord(ch) < 32 or ch in '\\<>' for ch in href):
+        raise ValueError("자료 링크에는 이름과 공개 HTTPS 주소를 입력하세요.")
+    return label.strip(), href
+
+
+def link_key(href):
+    parts = urlsplit(href)
+    return parts.scheme, parts.netloc.casefold(), parts.path.rstrip("/"), parts.query, parts.fragment
+
+
+def site_links(item):
+    """Keep link text specific and show each destination only once per entry."""
+    candidates = list(item.get("siteLinks", ()))
+    feature = item.get("portfolioFeature", {})
+    if feature.get("evidenceUrl"):
+        candidates.insert(0, (feature["evidenceLabel"], feature["evidenceUrl"]))
+    candidates.extend(SITE_RECORD_LINKS.get(item["id"], ()))
+    links = {}
+    for label, href in candidates:
+        links.setdefault(link_key(href), (label, href))
+    return links
+
+
+def record_title(item, links):
+    title = escape(item["title"])
+    if item["id"] == "lisathon-adapt-2026" and title.endswith(" 최우수상"):
+        title = title.removesuffix(" 최우수상") + ' <strong>최우수상</strong>'
+    if item["url"] and link_key(item["url"]) not in links:
+        title = f'<a href="{escape(item["url"])}">{title}</a>'
+    return title
+
+
+def record_link_html(links):
+    return [f'<a href="{escape(href)}">{escape(label)}</a>' for label, href in links.values()]
+
+
 def clean_activity(item):
     item = dict(item)
     if not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", item["id"]):
@@ -53,6 +99,22 @@ def clean_activity(item):
     item["date"] = date.fromisoformat(item["date"]).isoformat() if item.get("date") else ""
     item["url"] = web_url(item.get("url", ""))
     item["tags"] = item.get("tags", [])
+    extra = item.get("siteLinks", [])
+    if not isinstance(extra, list) or any(not isinstance(link, dict) for link in extra):
+        raise ValueError(f"자료 링크 목록을 확인하세요. {item['id']}")
+    item["siteLinks"] = [published_link(link.get("label"), link.get("url")) for link in extra]
+    if "portfolioFeature" in item:
+        feature = item["portfolioFeature"]
+        if item["category"] != "프로젝트" or not isinstance(feature, dict):
+            raise ValueError(f"대표 프로젝트 설정을 확인하세요. {item['id']}")
+        role, result = (feature.get(key) for key in ("role", "result"))
+        if not all(isinstance(value, str) and value.strip() for value in (role, result)):
+            raise ValueError(f"대표 프로젝트에는 역할과 결과를 입력하세요. {item['id']}")
+        item["portfolioFeature"] = {"role": role.strip(), "result": result.strip()}
+        if "evidenceUrl" in feature or "evidenceLabel" in feature:
+            label, href = published_link(feature.get("evidenceLabel", "근거 자료 보기"),
+                                         feature.get("evidenceUrl"))
+            item["portfolioFeature"].update(evidenceUrl=href, evidenceLabel=label)
     return item
 
 
@@ -93,6 +155,7 @@ def github_activity(owner, repo, overrides):
         "summary": overrides.get("summary", repo.get("description") or f"{name} 공개 GitHub 저장소입니다."),
         "url": f"https://github.com/{owner}/{name}",
         "tags": overrides.get("tags", tags[:4]),
+        **{key: overrides[key] for key in ("siteLinks", "portfolioFeature") if key in overrides},
     }
 
 
@@ -129,59 +192,155 @@ def activity_list(profile, offline):
     return sorted(entries, key=lambda item: item["date"], reverse=True)
 
 
-def activity_row(item, *, show_category=False):
-    title = escape(item["title"])
-    identifier = escape(item["id"])
+def activity_row(item, *, show_category=False, heading="h3"):
+    links = site_links(item)
+    title = record_title(item, links)
     day = item["date"]
-    date_html = f'<time datetime="{day}">{day.replace("-", ".")}</time>' if day else ""
-    category_html = f'<span>{escape(item["category"])}</span>' if show_category else ""
-    if item["url"]:
-        title = f'<a href="{escape(item["url"])}">{title}</a>'
+    meta = []
+    if day:
+        meta.append(f'<time datetime="{day}">{day.replace("-", ".")}</time>')
+    if show_category and item["category"] != "기타":
+        meta.append(f'<span>{escape(item["category"])}</span>')
+    meta.extend(record_link_html(links))
     text = f"{item['title']} {item['summary']}".casefold()
     tags = ", ".join(escape(tag) for tag in item["tags"] if tag.casefold() not in text)
-    tags_html = f'<p class="activity-tags">{tags}</p>' if tags else ""
-    logo = ""
-    if item["id"] == LISATHON_LOGO.stem:
-        logo = (
-            f'<img class="activity-logo" src="{LISATHON_LOGO.as_posix()}" '
-            'width="540" height="169" alt="" loading="lazy">'
-        )
+    if tags:
+        meta.append(f"<span>{tags}</span>")
+    meta_html = f'<div class="meta">{"".join(meta)}</div>' if meta else ""
     return f"""
-      <li class="activity" id="{identifier}">
-        <div class="activity-main"><div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>{logo}</div>
-        <div class="activity-meta">{date_html}{category_html}</div>
-      </li>"""
+          <li class="activity" id="{escape(item['id'])}">
+            <{heading}>{title}</{heading}>
+            <p>{escape(item['summary'])}</p>
+            {meta_html}
+          </li>"""
+
+
+# Number shown up front; anything older is grouped in the archive.
+FEATURE_SECTIONS = ("awards", "projects")
+PROFILE_SECTIONS = ("education", "other-activities", "certifications")
+FRONT_LIMIT = {"awards": 1, "projects": 3, "education": 2,
+               "other-activities": 2, "certifications": 3}
+
+
+def font_page_assets():
+    """Bundle the licensed local webfonts in the standalone HTML; no runtime CDN."""
+    directory = ROOT / "site" / "fonts"
+    faces, notices = [], []
+    for name, filename, notice, weights in SITE_FONTS:
+        encoded = b64encode((directory / filename).read_bytes()).decode("ascii")
+        faces.append(
+            f'@font-face {{font-family:"{name}";font-style:normal;font-weight:{weights};'
+            f'font-display:swap;src:url(data:font/woff2;base64,{encoded}) format("woff2");}}'
+        )
+        notices.append((directory / notice).read_text(encoding="utf-8").strip())
+    return "\n".join(faces), "\n\n".join(notices).replace("-->", "--&gt;")
+
+
+def featured_row(item):
+    feature = item["portfolioFeature"]
+    links = site_links(item)
+    title = record_title(item, links)
+    anchors = "".join(record_link_html(links))
+    materials = f'<div class="meta work-links">{anchors}</div>' if anchors else ""
+    return f"""
+          <article class="featured" id="{escape(item['id'])}">
+            <h3>{title}</h3>
+            <p>{escape(item['summary'])}</p>
+            <dl>
+              <dt>역할</dt><dd>{escape(feature['role'])}</dd>
+              <dt>결과</dt><dd>{escape(feature['result'])}</dd>
+            </dl>
+            {materials}
+          </article>"""
 
 
 def make_site(profile, entries):
-    sections = [
-        (anchor, title, [item for item in entries if item["category"] == title])
-        for anchor, title in SITE_SECTIONS
-    ]
-    other_entries = [item for item in entries if item["category"] in OTHER_CATEGORIES]
-    if other_entries:
-        sections.append(("other-activities", "활동", other_entries))
+    categories = dict(SITE_SECTIONS)
+    categories["other-activities"] = "활동"
+    groups = {anchor: [item for item in entries
+                       if item["category"] in (OTHER_CATEGORIES if anchor == "other-activities"
+                                               else (label,))]
+              for anchor, label in categories.items()}
+    featured = next((item for item in groups["projects"] if "portfolioFeature" in item), None)
+    if featured:
+        groups["projects"] = [featured] + [item for item in groups["projects"] if item is not featured]
+    hidden = {anchor: items[FRONT_LIMIT[anchor]:] for anchor, items in groups.items()
+              if len(items) > FRONT_LIMIT[anchor]}
 
-    content = []
-    for anchor, title, items in sections:
-        if not items and anchor not in ("projects", "awards"):
-            continue
-        rows = "".join(activity_row(item, show_category=anchor == "other-activities") for item in items)
-        body = f'\n      <ul class="activity-list">{rows}</ul>' if rows else ""
-        content.append(f"""
-    <section class="portfolio-section" id="{anchor}" aria-labelledby="{anchor}-title">
-      <h2 id="{anchor}-title">{title}</h2>{body}
-    </section>""")
+    def section(anchor):
+        items = groups[anchor]
+        if not items:
+            return ""
+        label = categories[anchor]
+        first = items[:FRONT_LIMIT[anchor]]
+        primary = ""
+        other_heading = ""
+        if anchor == "projects" and featured:
+            primary = featured_row(first[0])
+            first = first[1:]
+            label = "대표 프로젝트"
+            if first:
+                other_heading = '<h3 class="other-label">그 외 프로젝트</h3>'
+        rows = "".join(activity_row(item, show_category=anchor == "other-activities",
+                                    heading="h4" if other_heading else "h3") for item in first)
+        listing = f'{other_heading}<ul>{rows}</ul>' if rows else ""
+        older = f'<p class="more"><a href="#past-{anchor}">{categories[anchor]} 더 보기 ({len(hidden[anchor])}건) <span aria-hidden="true">↓</span></a></p>' if anchor in hidden else ""
+        return f"""
+        <section id="{anchor}" aria-labelledby="{anchor}-title">
+          <h2 id="{anchor}-title">{label}</h2>
+          {primary}
+          {listing}
+          {older}
+        </section>"""
 
+    def archive_group(anchor, items):
+        years = {}
+        for item in items:
+            years.setdefault(item["date"][:4] or "날짜 없음", []).append(item)
+        blocks = []
+        for year, grouped in years.items():
+            rows = "".join(activity_row(item, show_category=anchor == "other-activities",
+                                        heading="h5") for item in grouped)
+            blocks.append(f"""
+            <div class="period">
+              <h4>{year}</h4>
+              <ul>{rows}
+              </ul>
+            </div>""")
+        label = "그 외 프로젝트" if anchor == "projects" and featured else categories[anchor]
+        return f"""
+          <section class="archive-group" id="past-{anchor}" aria-labelledby="past-{anchor}-title">
+            <h3 id="past-{anchor}-title">{label} <span>{len(items)}건</span></h3>
+            {"".join(blocks)}
+          </section>"""
+
+    order = [anchor for anchor in (*FEATURE_SECTIONS, *PROFILE_SECTIONS) if anchor in hidden]
+    archive = ""
+    if order:
+        links = "".join(f'<a href="#past-{anchor}">{categories[anchor]}</a>' for anchor in order)
+        contents = "".join(archive_group(anchor, hidden[anchor]) for anchor in order)
+        archive = f"""
+      <section class="archive" id="archive" aria-labelledby="archive-title">
+        <div class="archive-head">
+          <h2 id="archive-title">기록 더 보기</h2>
+          <nav aria-label="추가 기록 분류">{links}</nav>
+        </div>
+        {contents}
+        <p class="more"><a href="#main">맨 위로 <span aria-hidden="true">↑</span></a></p>
+      </section>"""
+
+    fonts, notices = font_page_assets()
     website = {
-        "CSS": (ROOT / "site" / "style.css").read_text(encoding="utf-8"),
+        "CSS": fonts + "\n" + (ROOT / "site" / "style.css").read_text(encoding="utf-8"),
+        "FONT_NOTICES": notices,
         "NAME": escape(profile["name"]),
-        "DESCRIPTION": escape(profile["about"] or profile["headline"]),
-        "BIO": f'<p class="bio">{escape(profile["about"])}</p>' if profile["about"] else "",
+        "DESCRIPTION": escape(SITE_INTRO),
         "GITHUB": f"https://github.com/{profile['github']}",
         "LINKEDIN": f'<a href="{escape(profile["linkedin"])}">LinkedIn</a>' if profile["linkedin"] else "",
         "BLOG": f'<a href="{escape(profile["blog"])}">Tistory</a>' if profile.get("blog") else "",
-        "SECTIONS": "".join(content),
+        "FEATURES": "".join(section(anchor) for anchor in FEATURE_SECTIONS),
+        "RECORDS": "".join(section(anchor) for anchor in PROFILE_SECTIONS),
+        "ARCHIVE": archive,
     }
     template = (ROOT / "site" / "index.html").read_text(encoding="utf-8")
     return re.sub(r"@@([A-Z_]+)@@", lambda match: website[match[1]], template)
@@ -255,8 +414,6 @@ def main():
     dist, build = ROOT / "dist", ROOT / "build"
     dist.mkdir(exist_ok=True)
     build.mkdir(exist_ok=True)
-    (dist / LISATHON_LOGO).parent.mkdir(exist_ok=True)
-    copyfile(ROOT / "site" / LISATHON_LOGO.name, dist / LISATHON_LOGO)
     (dist / "index.html").write_text(make_site(profile, entries), encoding="utf-8")
     (dist / "linkedin-feed.xml").write_bytes(make_linkedin_feed(profile, entries))
     (build / "linkedin-copy.txt").write_text(make_linkedin_copy(profile, entries), encoding="utf-8")
