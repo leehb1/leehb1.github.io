@@ -1,4 +1,4 @@
-"""Assemble the public site, presentation, and LinkedIn copy from one activity list."""
+"""Assemble the public site and LinkedIn copy from one activity list."""
 
 import argparse
 from datetime import date, datetime
@@ -10,8 +10,6 @@ import re
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
-
-from slides import make_presentation
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -228,10 +226,9 @@ def main():
     dist, build = ROOT / "dist", ROOT / "build"
     dist.mkdir(exist_ok=True)
     build.mkdir(exist_ok=True)
-    make_presentation(profile, entries, dist / "portfolio.pptx")
     (dist / "index.html").write_text(make_site(profile, entries), encoding="utf-8")
     (build / "linkedin-copy.txt").write_text(make_linkedin_copy(profile, entries), encoding="utf-8")
-    print(f"{len(entries)}개 활동으로 사이트, PPT, LinkedIn 문구를 생성했습니다.")
+    print(f"{len(entries)}개 활동으로 사이트와 LinkedIn 문구를 생성했습니다.")
 
 
 if __name__ == "__main__":
