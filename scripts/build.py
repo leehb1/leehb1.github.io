@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import re
+from shutil import copyfile
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
@@ -24,6 +25,7 @@ OTHER_CATEGORIES = ("학습", "교육", "대회", "기타")
 CATEGORIES = tuple(title for _, title in SITE_SECTIONS) + OTHER_CATEGORIES
 TOPIC = "portfolio"
 KOREA = ZoneInfo("Asia/Seoul")
+LISATHON_LOGO = Path("assets/lisathon-adapt-2026.webp")
 
 
 def read_json(name):
@@ -138,9 +140,15 @@ def activity_row(item, *, show_category=False):
     text = f"{item['title']} {item['summary']}".casefold()
     tags = ", ".join(escape(tag) for tag in item["tags"] if tag.casefold() not in text)
     tags_html = f'<p class="activity-tags">{tags}</p>' if tags else ""
+    logo = ""
+    if item["id"] == LISATHON_LOGO.stem:
+        logo = (
+            f'<img class="activity-logo" src="{LISATHON_LOGO.as_posix()}" '
+            'width="540" height="169" alt="" loading="lazy">'
+        )
     return f"""
       <li class="activity" id="{identifier}">
-        <div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>
+        <div class="activity-main"><div><h3>{title}</h3><p>{escape(item["summary"])}</p>{tags_html}</div>{logo}</div>
         <div class="activity-meta">{date_html}{category_html}</div>
       </li>"""
 
@@ -247,6 +255,8 @@ def main():
     dist, build = ROOT / "dist", ROOT / "build"
     dist.mkdir(exist_ok=True)
     build.mkdir(exist_ok=True)
+    (dist / LISATHON_LOGO).parent.mkdir(exist_ok=True)
+    copyfile(ROOT / "site" / LISATHON_LOGO.name, dist / LISATHON_LOGO)
     (dist / "index.html").write_text(make_site(profile, entries), encoding="utf-8")
     (dist / "linkedin-feed.xml").write_bytes(make_linkedin_feed(profile, entries))
     (build / "linkedin-copy.txt").write_text(make_linkedin_copy(profile, entries), encoding="utf-8")
