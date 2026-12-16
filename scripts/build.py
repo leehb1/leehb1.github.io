@@ -10,6 +10,7 @@ import re
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 from zoneinfo import ZoneInfo
+from xml.etree.ElementTree import Element, SubElement, tostring
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -203,6 +204,26 @@ def make_linkedin_copy(profile, entries):
     return "\n\n━━━━━━━━━━━━\n\n".join(sections) + "\n"
 
 
+
+def make_linkedin_feed(profile, entries):
+    """Expose only activities explicitly selected for LinkedIn publication."""
+    rss = Element("rss", version="2.0")
+    channel = SubElement(rss, "channel")
+    SubElement(channel, "title").text = f"{profile['name']} — LinkedIn portfolio updates"
+    SubElement(channel, "link").text = profile["site"]
+    SubElement(channel, "description").text = "Portfolio activities selected for LinkedIn."
+    for activity in entries:
+        if activity.get("linkedinPublish") is not True:
+            continue
+        item = SubElement(channel, "item")
+        permalink = f"{profile['site']}#{activity['id']}"
+        SubElement(item, "title").text = activity["title"]
+        SubElement(item, "description").text = activity["summary"]
+        SubElement(item, "link").text = permalink
+        SubElement(item, "guid", isPermaLink="true").text = permalink
+    return tostring(rss, encoding="utf-8", xml_declaration=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="검증된 초기 목록으로 로컬 미리보기 생성")
@@ -227,6 +248,7 @@ def main():
     dist.mkdir(exist_ok=True)
     build.mkdir(exist_ok=True)
     (dist / "index.html").write_text(make_site(profile, entries), encoding="utf-8")
+    (dist / "linkedin-feed.xml").write_bytes(make_linkedin_feed(profile, entries))
     (build / "linkedin-copy.txt").write_text(make_linkedin_copy(profile, entries), encoding="utf-8")
     print(f"{len(entries)}개 활동으로 사이트와 LinkedIn 문구를 생성했습니다.")
 
