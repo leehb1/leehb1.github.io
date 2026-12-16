@@ -6,22 +6,28 @@
   <meta name="description" content="@@DESCRIPTION@@">
   <title>@@NAME@@ · 포트폴리오</title>
   <style>@@CSS@@</style>
+  <!-- Bundled font licenses:
+@@FONT_NOTICES@@
+  -->
 </head>
 <body>
-  <a class="skip" href="#main">본문 바로가기</a>
-  <main id="main" class="page">
-    <header id="about" class="intro">
-      <nav class="profile-links" aria-label="프로필 링크">
+  <a class="skip" href="#activities">본문 바로가기</a>
+  <main class="page" id="main">
+    <header id="about">
+      <div>
+        <h1>@@NAME@@</h1>
+        <p>@@DESCRIPTION@@</p>
+      </div>
+      <nav aria-label="프로필 링크">
         <a href="@@GITHUB@@">GitHub</a>
         @@LINKEDIN@@
         @@BLOG@@
       </nav>
-      <h1>@@NAME@@</h1>
-      @@BIO@@
     </header>
-
     <div id="activities">
-      @@SECTIONS@@
+      <div class="spread">@@FEATURES@@</div>
+      <div class="records">@@RECORDS@@</div>
+      @@ARCHIVE@@
     </div>
   </main>
 </body>
